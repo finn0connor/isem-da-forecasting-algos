@@ -1,0 +1,13 @@
+pandas>=2.0
+pyarrow
+numpy
+scipy
+scikit-learn
+joblib
+lightgbm
+torch
+holidays
+matplotlib
+jupyterlab
+ipykernel
+neuralforecast
