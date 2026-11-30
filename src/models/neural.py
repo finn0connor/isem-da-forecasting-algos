@@ -7,6 +7,9 @@
   than squared error.
 - n_seeds > 1 trains several copies with different seeds and averages them
   (ensembling usually helps neural EPF models, as in Lago et al. 2021).
+- device="auto" trains on the NVIDIA GPU when PyTorch can see one (a CUDA build of
+  torch is needed), otherwise on the CPU. The whole dataset fits in GPU memory, so
+  it is moved there once rather than batch by batch.
 """
 
 import copy
@@ -24,13 +27,16 @@ torch.set_num_threads(max(1, torch.get_num_threads()))
 class TorchModel(Model):
     def __init__(self, refit_every=30, window=None, lr=1e-3, batch_size=32,
                  max_epochs=300, patience=25, val_share=0.1, weight_decay=1e-5,
-                 n_seeds=1, seed=0, verbose=False):
+                 n_seeds=1, seed=0, device="auto", verbose=False):
         self.refit_every = refit_every
         self.window = window
         self.lr, self.batch_size = lr, batch_size
         self.max_epochs, self.patience = max_epochs, patience
         self.val_share, self.weight_decay = val_share, weight_decay
         self.n_seeds, self.seed, self.verbose = n_seeds, seed, verbose
+        if device == "auto":
+            device = "cuda" if torch.cuda.is_available() else "cpu"
+        self.device = torch.device(device)
 
     # --- to be defined by each model ----------------------------------------
     def fit_inputs(self, data, train_days):
@@ -68,17 +74,18 @@ class TorchModel(Model):
         return self
 
     def _train(self, x_tr, y_tr, x_va, y_va):
-        net = self.build()
+        net = self.build().to(self.device)
         opt = torch.optim.Adam(net.parameters(), lr=self.lr, weight_decay=self.weight_decay)
         loss_fn = nn.L1Loss()
-        x_tr = [torch.from_numpy(x) for x in x_tr]
-        x_va = [torch.from_numpy(x) for x in x_va]
-        y_tr, y_va = torch.from_numpy(y_tr), torch.from_numpy(y_va)
+        dev = self.device
+        x_tr = [torch.from_numpy(x).to(dev) for x in x_tr]
+        x_va = [torch.from_numpy(x).to(dev) for x in x_va]
+        y_tr, y_va = torch.from_numpy(y_tr).to(dev), torch.from_numpy(y_va).to(dev)
 
         best, best_state, wait, hist = np.inf, None, 0, []
         for epoch in range(self.max_epochs):
             net.train()
-            perm = torch.randperm(len(y_tr))
+            perm = torch.randperm(len(y_tr), device=dev)
             for i in range(0, len(perm), self.batch_size):
                 b = perm[i:i + self.batch_size]
                 opt.zero_grad()
@@ -103,7 +110,7 @@ class TorchModel(Model):
         return net, hist
 
     def predict(self, data, days):
-        xs = [torch.from_numpy(x) for x in self.inputs(data, days)]
+        xs = [torch.from_numpy(x).to(self.device) for x in self.inputs(data, days)]
         with torch.no_grad():
-            pred = np.mean([net(*xs).numpy() for net in self.nets], axis=0)
+            pred = np.mean([net(*xs).cpu().numpy() for net in self.nets], axis=0)
         return self.y_scaler.inverse(pred)
