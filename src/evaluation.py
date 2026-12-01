@@ -33,7 +33,7 @@ def backtest(model, data, start=M.TEST_START, end=M.TEST_END, refit_every=None,
     refit_every = refit_every or getattr(model, "refit_every", 1)
     window = window if window is not None else getattr(model, "window", None)
     test_days = data.select(start, end)
-    preds, t0 = [], time.time()
+    preds, t0, next_report = [], time.time(), 0.25
 
     for i in range(0, len(test_days), refit_every):
         block = test_days[i:i + refit_every]
@@ -43,12 +43,13 @@ def backtest(model, data, start=M.TEST_START, end=M.TEST_END, refit_every=None,
             train = train[train >= first - pd.Timedelta(days=window)]
         model.fit(data, train)
         preds.append(model.predict(data, block))
-        if verbose:
-            done = i + len(block)
-            print(f"\r  {model.name}: {done}/{len(test_days)} days "
-                  f"({time.time() - t0:.0f} s)", end="", flush=True)
-    if verbose:
-        print()
+        # progress at 25%, 50%, 75% and 100% only (one line each)
+        done = i + len(block)
+        if verbose and done / len(test_days) >= next_report - 1e-9:
+            print(f"  {model.name}: {done}/{len(test_days)} days "
+                  f"({time.time() - t0:.0f} s)", flush=True)
+            while next_report <= done / len(test_days) + 1e-9:
+                next_report += 0.25
     return pd.DataFrame(np.vstack(preds), index=test_days, columns=data.y.columns)
 
 
