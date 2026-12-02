@@ -1,4 +1,4 @@
-# da-forecasting-algos
+# isem-da-forecasting-algos
 
 While working on my thesis on imbalance price forecasting, I experimented with different forecasting methods for the I-SEM day-ahead (DA) price, from simple benchmarks to transformers, on one leak-free set-up and one test year.
 
